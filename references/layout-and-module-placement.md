@@ -1,168 +1,42 @@
-# Layout And Module Placement
+# Layout and Module Placement
 
-## Canonical Layout
+Use the [canonical layout](../SKILL.md#canonical-layout) for new code. In an
+established app, find the equivalent owners first. Move existing code when the
+change warrants it and avoid creating a parallel structure for the same role.
 
-The canonical directory tree is defined in the **Canonical Layout** section of
-[`SKILL.md`](../SKILL.md). Treat that tree as the single source of truth, place
-every file in its canonical owner, and organize directories by responsibility,
-not by team preference or historical drift.
+Decide which module owns each addition or move before writing it. Keep
+feature-specific code with the feature. Introduce a directory when there is a
+clear responsibility for it, and keep generic utilities and constants with
+their closest owner.
 
-## Mandatory Placement Preflight
+| Need | Default owner under `app/` |
+| --- | --- |
+| Root document and providers | `root.tsx` |
+| Framework Mode route configuration and modules | `routes.ts` and `routes/` |
+| Feature UI, reusable UI primitives | `components/<feature>/` and `components/shared/` |
+| Reset, fonts, and app-wide theme CSS | `styles/` |
+| Feature-wide interaction state, handlers, and view models | `lib/client/usecase/<feature>/` |
+| Browser or HTTP adapters | `lib/client/infrastructure/browser/` or `api/` |
+| Request-time dependency assembly | `lib/server/composition.server.ts` or a feature-specific server-only factory |
+| Server orchestration | `lib/server/usecase/` |
+| Storage, configuration, and external services | `lib/server/infrastructure/` |
+| Entities, values, policies, and repository ports | `lib/domain/` |
+| Transport schemas deliberately shared by client and server | `lib/contracts/` when warranted |
 
-Before implementing, list every file you expect to create, move, or extract and
-assign its exact target path.
+Use the app's routing convention for route modules, including `root.tsx`.
+Standalone components use names such as `ProfileSummaryCard.tsx` with a
+matching primary export. In a CSS Modules project, use a sibling module for
+component-owned CSS. Name ordinary TypeScript modules for the responsibility they
+represent, such as `ordering-policy.ts` or `order-repository.server.ts`.
+See [component conventions](component-file-and-css-module-rules.md).
 
-Use this rule:
+A single Hook or function is enough for many interactions. For larger
+features, colocate `state.ts`, `reducer.ts`, `selectors.ts`, or `handlers.ts`
+only as responsibilities emerge. Expose one deliberate feature entry point and
+keep other features out of its internals. Promote a component to `shared/`
+when its props and behavior are feature-agnostic.
 
-1. every file must have one canonical owner before code is written
-2. if a file has no clear owner, revise the placement plan first
-3. do not create a new directory just because the first idea does not fit the
-   layout
-
-Treat convenience directories such as `app/features/`, `app/modules/`,
-`app/hooks/`, `app/services/`, `app/utils/`, `app/types/`, or `app/store/` as
-layout drift unless an explicit migration plan says otherwise.
-
-## Feature Presentational Component Placement
-
-Keep feature-specific presentational components in `app/components/<feature>/`.
-
-Preferred shape:
-
-```text
-app/components/profile-editor/
-  ProfileEditorForm.tsx
-  ProfileEditorForm.module.css
-  ProfileSummaryCard.tsx
-  ProfileSummaryCard.module.css
-```
-
-One component per `.tsx` file, and the file name matches the exported
-component name. Each component that needs custom CSS owns a sibling
-`<ComponentName>.module.css` colocated with the component. See
-[`component-file-and-css-module-rules.md`](component-file-and-css-module-rules.md)
-for the full set of component, component-library, and CSS Module rules.
-
-Use `app/components/shared/` only when the component is feature-agnostic,
-reusable across features, and expressed in generic UI language instead of
-product vocabulary.
-
-## State Module Placement
-
-For non-trivial client interaction flows, create a feature directory under
-`app/lib/client/usecase/` and colocate the state modules there.
-
-Preferred shape:
-
-```text
-app/lib/client/usecase/thread-composer/
-  use-thread-composer.ts
-  state.ts
-  reducer.ts
-  selectors.ts
-  handlers.ts
-  types.ts
-```
-
-Use these files by responsibility:
-
-- `state.ts`: state shape and initial state
-- `reducer.ts`: reducer function and action definitions
-- `selectors.ts`: derived read models and computed flags
-- `handlers.ts`: event-to-dispatch mapping or async command helpers
-- `use-<feature>.ts`: public Hook or controller entry point
-
-Do not create horizontal buckets such as `app/state/`, `app/reducers/`,
-`app/stores/`, `app/handlers/`, or `app/lib/client/usecase/state/`.
-
-## No Generic Common Bucket
-
-Do not add a catch-all common directory.
-
-Prefer this order instead:
-
-1. Keep code with the route, use case, or domain module that owns it.
-2. Duplicate a tiny utility once if the reuse pattern is still uncertain.
-3. Extract only after the abstraction is clearly stable.
-
-## Feature Public API Rule
-
-Treat each feature directory as having a public entry point and private
-internals.
-
-Prefer:
-
-- `client/usecase/<feature>/use-<feature>.ts` as the public client entry
-- `server/usecase/<feature>/index.ts` or one primary use-case module as the
-  public server entry
-
-Avoid importing another feature's private files such as `reducer.ts`,
-`selectors.ts`, `handlers.ts`, or `state.ts`.
-
-## Circular Dependency Rule
-
-Treat import cycles as architecture violations, especially inside feature
-internals.
-
-Common bad cycles:
-
-- `selectors -> handlers -> reducer -> selectors`
-- `route -> usecase -> route`
-- `infrastructure -> usecase -> infrastructure`
-
-When a cycle appears:
-
-1. move shared pure logic to a lower-level leaf module
-2. invert the dependency through an interface or parameter
-3. merge modules back together if the split was artificial
-
-## TS And TSX Naming Rule
-
-Keep file names explicit enough that responsibility is visible before opening
-the file.
-
-Use these defaults:
-
-- route modules: follow FlatRoute naming, such as `api.orders.ts`,
-  `api.orders.$orderId.ts`, or `settings.profile.tsx`
-- React component files: `PascalCase.tsx`
-- non-component modules: responsibility-based `kebab-case.ts`
-
-For component files:
-
-- one React component per `.tsx` file
-- the primary exported component name matches the file name exactly
-  (`UserMenu.tsx` exports `UserMenu`)
-- use `.tsx` only when the file renders JSX
-- the component's CSS lives in a sibling `<ComponentName>.module.css` when it
-  needs custom CSS
-- keep feature-specific views under `app/components/<feature>/` until they
-  prove to be generic enough for `app/components/shared/`
-
-See [`component-file-and-css-module-rules.md`](component-file-and-css-module-rules.md)
-for the full component, component-library, and CSS Module conventions.
-
-Inside a feature directory, short file names such as `state.ts`, `reducer.ts`,
-`selectors.ts`, `handlers.ts`, and `types.ts` are acceptable because the
-directory already provides the feature context.
-
-Avoid vague file names such as `helpers.ts`, `utils.ts`, `common.ts`,
-`misc.ts`, `temp.ts`, or `new.ts`.
-
-Use `index.ts` only when it is a deliberate public entry point.
-
-## Typical Flow
-
-For a form submission:
-
-1. A route module renders a container page.
-2. A client use case Hook owns the draft state and handlers.
-3. A presentational component renders fields and calls passed handlers.
-4. A client infrastructure API client sends the request or a route action
-   handles it.
-5. A server use case applies the business rule.
-6. A server infrastructure repository persists through the project's chosen
-   ORM, query builder, or storage client.
-
-Each step should only depend on the next layer inward or on an adapter
-explicitly created for that boundary.
+Resolve import cycles by moving genuinely shared pure behavior to its owner,
+injecting a dependency, or merging an artificial split. See
+[boundary and contract rules](boundary-and-contract-rules.md) for allowed
+edges.

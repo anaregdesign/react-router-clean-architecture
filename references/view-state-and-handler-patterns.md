@@ -1,135 +1,48 @@
-# View State And Handler Patterns
+# View State and Handler Patterns
 
-## When To Add A View State Module
+## State Ownership
 
-Add a use-case module when at least one is true:
+| State | Owner |
+| --- | --- |
+| Shareable filters, sorting, pagination, and selections | URL search parameters or route params |
+| Route data and mutation results | `loader`/`action` or `clientLoader`/`clientAction` |
+| Navigation and inline submission state | `useNavigation` and `useFetcher` |
+| A view-local toggle or unshared draft | The owning component |
+| Coordinated draft, interaction transitions, or client-only effects | The owning client use case |
 
-- the view has more than one piece of related state
-- multiple handlers mutate that state
-- async fetching, optimistic updates, or retries are involved
-- derived values are non-trivial
-- the same screen needs to be reused or tested with different data
+Use `Form` when the submission should navigate or change history. Use
+`fetcher.Form` when it should stay on the same page. Read pending and
+optimistic state from the relevant navigation or fetcher, including submitted
+form data when appropriate. Let React Router revalidate after its mutations.
+When an existing cache owns a resource, define how it invalidates before
+adding another cache or mirroring loader data in local state.
+[React Router state management](https://reactrouter.com/explanation/state-management)
 
-For a single boolean toggle, keep state in the component.
+Compute view data from current props, route data, and local state. Reserve
+Effects for external synchronization and clean up subscriptions. Route an
+event-triggered side effect through its handler.
+[React guidance on Effects](https://react.dev/learn/you-might-not-need-an-effect)
 
-## Suggested Structure
+## Nontrivial Interactions
 
-For a feature `thread-composer`:
+Add a feature-local Hook or controller when multiple transitions share state,
+when async operations require coordination beyond the Router lifecycle, or
+when preparing view models needs substantial logic. Start with one module.
+Extract `state.ts`, `reducer.ts`, `selectors.ts`, or `handlers.ts` when each
+has a meaningful responsibility.
 
-```text
-app/lib/client/usecase/thread-composer/
-  use-thread-composer.ts
-  state.ts
-  reducer.ts
-  selectors.ts
-  handlers.ts
-  types.ts
-```
+Name reducer events after intent or outcome, such as `draftEdited` or
+`submitFailed`. Keep selectors and reducers pure. Give handlers explicit
+access to the dependencies they coordinate. Call Hooks statically and inject
+plain data or adapters into them for testing. Let the component render
+view-ready props and emit intents. See
+[component conventions](component-file-and-css-module-rules.md) and
+[stateful flows](stateful-flow-compromises.md).
+[React rules for Hooks](https://react.dev/reference/rules/react-calls-components-and-hooks)
 
-Use this responsibility split:
-
-- `types.ts`: state-only types used by reducer, selectors, and handlers
-- `state.ts`: initial state factory and state shape definition
-- `reducer.ts`: reducer plus action types
-- `selectors.ts`: derived values such as visible items, computed flags, view
-  models
-- `handlers.ts`: event-to-dispatch mapping, async command helpers, error
-  mapping
-- `use-thread-composer.ts`: the public Hook or controller entry point
-
-For very small features, two files such as `use-feature.ts` and `state.ts`
-are enough.
-
-## Component Contract
-
-Components should:
-
-- accept props from the use case
-- call passed handlers
-- render JSX
-- hold ephemeral UI state only when it is genuinely view-local
-
-Components should not:
-
-- import server modules or ORM/data clients
-- call API clients directly
-- own reducer logic
-- own async orchestration
-- own derived business view models
-
-## Component File And Styling Rules
-
-Apply these rules to every component file, in addition to the contract above:
-
-- One React component per `.tsx` file. The file name (`PascalCase.tsx`) and
-  the primary exported component name match exactly.
-- Co-define the component's `Props` type in the same file as
-  `type <ComponentName>Props = { ... }`.
-- Default to the project's component-library primitives; use the library's
-  styling solution and design tokens for theme-aware visuals layered on those
-  primitives.
-- Default to a sibling `<ComponentName>.module.css` for component-owned
-  structural styling, imported as
-  `import styles from "./<ComponentName>.module.css";`. Do not import
-  non-module CSS files inside a component.
-- Reserve global CSS for resets, font loading, baseline body styles, and the
-  one-time theme-provider host wiring under `app/styles/`.
-
-See
-[`component-file-and-css-module-rules.md`](component-file-and-css-module-rules.md)
-for the full set of file-shape, component-library, and CSS Module conventions,
-including the narrow exception for tiny private sub-components.
-
-## Action Granularity
-
-Prefer descriptive action names that match user intent:
-
-- `composerOpened`
-- `messageDraftEdited`
-- `attachmentRemoved`
-- `submitFailed`
-
-Avoid generic action names such as `SET_STATE`, `UPDATE_FIELD`, or `RESET`
-when they hide what the user actually did.
-
-## Selector Rule
-
-Keep selectors pure and dependency-free.
-
-Selectors should:
-
-- take the state shape as input
-- return derived values
-- not call APIs
-- not trigger side effects
-- not mutate state
-
-When a derived value needs request data, move that work into the use case
-Hook, not into a selector.
-
-## Handler Rule
-
-Handlers can:
-
-- read current state through a passed selector or snapshot
-- call async dependencies through the use case
-- dispatch reducer actions
-
-Handlers should not:
-
-- own UI rendering
-- import React components
-- write directly to module-level mutable state
-
-## Hook Contract
-
-A `use-<feature>.ts` Hook should:
-
-- accept its dependencies through its argument list or React Context
-- expose a small interface to the view layer
-- combine state, selectors, and handlers into a single object suitable for the
-  view
-- own subscription cleanup
-
-A view should be able to swap one Hook implementation for another in tests
-without changing the component tree.
+React Router handles common navigation and fetcher races. For independent
+async reads, propagate cancellation to adapters and keep stale completions
+from updating current state. A canceled browser request can still execute on
+the server. Use idempotency, transactions, or version checks where the
+operation's write semantics require them.
+[React Router race conditions](https://reactrouter.com/explanation/race-conditions)

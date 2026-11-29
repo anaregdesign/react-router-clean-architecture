@@ -1,243 +1,112 @@
 # Project Bootstrap
 
-Use this guide when starting a new project from scratch.
+Use this guide for a new TypeScript project in React Router Framework Mode. For
+an existing app, inspect its package manifest, lockfile, Vite config, router
+entry point, and deployment target. Preserve its router mode, package manager,
+and route convention unless the task calls for a migration. Data Mode and
+Declarative Mode can use the same layer boundaries with their own routing and
+build setup.
 
-## Baseline Assumptions
+[React Router modes](https://reactrouter.com/start/modes)
 
-Assume this stack unless the user explicitly says otherwise:
+## Scaffold and check compatibility
 
-- TypeScript
-- React Router framework mode
-- SPA mode with `ssr: false` when runtime data comes from an external HTTP
-  backend; the server runtime (`ssr: true`) when the app's own loaders,
-  actions, and `app/lib/server/*` layers are the backend (see step 2 below)
-- A single component library for the UI layer (the project's choice; follow an
-  existing component-library standard when the repository already has one)
-- Node.js 22.12+ or 24.x (Node 20 reached end of life in April 2026)
-
-This skill does not pick the data stack. Whichever ORM, query builder, SQL
-client, or remote backend you choose, confine its imports to
-`app/lib/server/infrastructure/` and keep the rest of the layer rules
-unchanged.
-
-If a companion hosting skill explicitly requires a server runtime or a
-secretless platform-config bootstrap, let that companion override the `ssr:
-false` and local config-loading defaults in this file while keeping the rest
-of the layer rules.
-
-## Preferred Bootstrap Path
-
-For this skill's architecture, prefer React Router's official Vite-powered
-bootstrap over retrofitting a plain Vite template.
-
-Reason:
-
-- it matches `app/` and route-module conventions
-- it keeps React Router configuration aligned with current framework mode
-- it reduces manual setup drift before architecture work even starts
-
-In practice, it is usually cleaner to install the baseline routing and UI
-dependencies the project already knows it will need before feature
-implementation starts, rather than adding them piecemeal in the middle of the
-first feature. Install the chosen data stack at the same time using whatever
-its own install instructions require.
-
-## Baseline Dependencies To Have Ready
-
-For the default stack in this skill, the baseline dependency set to line up
-early is:
-
-- Route-file support: `@react-router/fs-routes`
-- The project's chosen component library, plus a matching icon set, when no
-  existing component library overrides it
-
-In practice, that usually means installing the route-file helper soon after
-scaffold:
-
-```bash
-npm install @react-router/fs-routes
-# then install the component library the project has chosen
-```
-
-If the repository already has an established component library, use that library
-instead of adding another component library casually.
-
-Install the data stack of your choice (ORM, query builder, SDK, or HTTP
-backend client) separately, following that stack's own documentation. Keep
-every import of that stack inside `app/lib/server/infrastructure/`.
-
-## Recommended Flow
-
-### 1. Scaffold the app
+Start a new project with React Router’s maintained Vite template.
 
 ```bash
 npx create-react-router@latest my-app
 cd my-app
+npm install
 ```
 
-The default template is TypeScript; keep it.
+Keep React Router packages, including `@react-router/dev` and
+`@react-router/fs-routes`, on the same release line. Use a supported Node.js LTS
+release that meets the selected React Router, Vite, and template requirements.
+React Router 8.5.3 declares Node.js 22.22.0+ and React 19.2.7+. Its dev package
+accepts Vite 7 or 8. Verify the requirements for the versions you install. When
+upgrading a v7 app, follow the upstream migration guide. In v8, import router
+APIs from `react-router` and DOM-specific APIs from `react-router/dom`.
 
-Keep the standard mobile viewport tag in the document head:
+[Framework installation](https://reactrouter.com/start/framework/installation)
+[React Router releases](https://reactrouter.com/changelog)
+[Framework data loading in v7](https://reactrouter.com/7.18.7/start/framework/data-loading)
+[Upgrade from v7](https://reactrouter.com/upgrading/v7)
+[Vite requirements](https://vite.dev/guide/)
+[Node.js releases](https://nodejs.org/en/about/previous-releases)
 
-```html
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-```
+## Choose where runtime data is handled
 
-Add `viewport-fit=cover` only when the layout intentionally handles safe-area
-insets.
+| Requirement | Stable Framework Mode configuration |
+| --- | --- |
+| Static host with browser-local data or a browser-callable backend | `ssr: false`. Read and write at runtime with `clientLoader` and `clientAction`, with HTTP calls in `app/lib/client/infrastructure/api/`. |
+| React Router owns request-time loaders, actions, resource routes, sessions, or server-only integrations | Keep the default `ssr: true` and deploy the server build with the appropriate runtime adapter. |
 
-### 2. Choose the runtime mode deliberately
-
-Route `loader`/`action` handlers and the `app/lib/server/*` layers only run
-when the app is deployed with the React Router server runtime. Pick the mode
-that matches where the app's runtime data comes from:
-
-- SPA mode (`ssr: false`): the build is static assets plus an external HTTP
-  backend. Route modules use `clientLoader`/`clientAction` for runtime data,
-  `client/infrastructure/api` calls the external backend, and server
-  `loader`/`action` code runs only at build time for prerendered paths.
-- Server runtime (`ssr: true`): required when this skill's `server/usecase`
-  and `server/infrastructure` layers implement the app's own backend — route
-  `loader`/`action` handlers, `/api/*` resource routes, and repository
-  implementations backed by a database.
-
-For SPA mode, create or update `react-router.config.ts`:
+Set `ssr` in `react-router.config.ts`. For a static SPA:
 
 ```ts
 import type { Config } from "@react-router/dev/config";
 
-export default {
-  ssr: false,
-} satisfies Config;
+export default { ssr: false } satisfies Config;
 ```
 
-This keeps React Router in SPA mode while still using framework conventions.
-If a companion hosting skill explicitly requires server runtime features such
-as OAuth callbacks, server-owned secrets, or platform-managed config
-bootstrap, do not force `ssr: false`.
+The `ssr: false` setting still renders the root at build time. Keep initial
+rendering and its module imports safe without browser globals. Read browser
+APIs in browser-only handlers, effects, or `clientLoader`/`clientAction`.
+A static app still needs the scaffold’s build-time dependencies, including
+`@react-router/node` in the default template.
+A root `loader` can run at build time. Setting `prerender` also permits loaders
+for the matching routes. Omit `action` and `headers` exports from every route
+when `ssr` is `false`. Restrict build-time loader data to values safe to publish
+in the generated HTML or navigation payloads.
 
-### 3. Enable FlatRoute file routing
+On a static host, serve emitted assets and prerendered files first. For
+unmatched app document URLs, serve `build/client/index.html`, or
+`build/client/__spa-fallback.html` when `/` is explicitly prerendered. If a
+prerendered parent has a loader, cover the applicable child paths with
+`prerender` or supply a parent `clientLoader` for client-only child paths.
+Verify a deep link by loading and refreshing it directly against the built app.
 
-Install the file-route helper:
+[Rendering strategies](https://reactrouter.com/start/framework/rendering)
+[SPA mode](https://reactrouter.com/how-to/spa)
+[Prerendering](https://reactrouter.com/how-to/pre-rendering)
 
-```bash
-npm install @react-router/fs-routes
-```
+## Enable FlatRoute for a new project
 
-Create or update `app/routes.ts`:
+Install `@react-router/fs-routes` at the same version as `@react-router/dev`.
+Move the template's index route to `app/routes/_index.tsx` and update its
+generated type import to `./+types/_index`. Use the following route
+configuration in `app/routes.ts`.
 
 ```ts
-import { flatRoutes } from "@react-router/fs-routes";
 import type { RouteConfig } from "@react-router/dev/routes";
+import { flatRoutes } from "@react-router/fs-routes";
 
 export default flatRoutes() satisfies RouteConfig;
 ```
 
-This is the cleanest match for the route-file conventions used by this skill.
+Use the generated `./+types/<route-file>` imports in route modules. Keep the
+scaffold's TypeScript `rootDirs` and `.react-router/types` configuration. In
+clean-checkout verification, run route type generation before TypeScript, for
+example `react-router typegen && tsc --noEmit` in the package’s `typecheck`
+script. Retain an existing project’s typecheck command when it already covers
+route types and any TypeScript project references.
 
-### 4. Install the component library
+[File-route conventions](https://reactrouter.com/how-to/file-route-conventions)
+[Route type generation](https://reactrouter.com/explanation/type-safety)
 
-Install the component library the project has chosen, following its own
-documentation. Wrap the app root with the library's theme provider and the
-appropriate theme once, at the highest sensible boundary, before building
-feature screens:
+## Add layers as features need them
 
-```tsx
-import { ThemeProvider, appTheme } from "<your-component-library>";
+- Place database drivers, ORM code, private SDKs, secret-backed configuration,
+  under `app/lib/server/infrastructure/`. Assemble adapters and use cases in
+  a server-only composition module. Mark
+  server-only modules with `.server.ts` or a `.server/` directory inside
+  `app/` so the Framework Mode build rejects a client import. `server/` alone
+  is an organizational name.
+- Keep the project’s UI library and theme if it already has one. Use a shared
+  provider when the chosen library needs it. Keep a standard viewport meta tag
+  in the root document for responsive layouts.
+- Create domain, use-case, and adapter folders when an actual feature needs
+  them. Run the project’s typecheck and production build, then smoke-test the
+  selected runtime with a direct URL and the first read or mutation it owns.
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  return <ThemeProvider theme={appTheme}>{children}</ThemeProvider>;
-}
-```
-
-If the repository already has a clearly established component library, follow
-that library instead of mixing component libraries casually.
-
-### 5. Pick and install the data stack
-
-This skill is intentionally silent on which ORM, query builder, or database
-engine to use. Decide once at bootstrap time, document the choice in the
-project, and install it following its own documentation.
-
-When integrating it, keep these rules:
-
-- every import of the chosen ORM, query builder, database driver, or remote
-  backend SDK must live under `app/lib/server/infrastructure/`
-- repository interfaces stay in `app/lib/domain/repositories/`
-- repository implementations stay in
-  `app/lib/server/infrastructure/repositories/`
-- a long-lived client (connection pool, ORM client, SDK client) is
-  constructed once in a server-only bootstrap module under
-  `app/lib/server/infrastructure/` and shared by injection, not by import
-  side effects
-- environment-driven configuration (database URL, API base URL, secrets) is
-  read inside `app/lib/server/infrastructure/config/`, not inside route or
-  use-case modules
-
-If the chosen stack ships its own scaffold, migration, or codegen tooling,
-keep those commands documented in the project (`README.md`, `package.json`
-scripts), but do not let their generated client leak out of
-`app/lib/server/infrastructure/`.
-
-### 6. Create the first architecture-aligned directories
-
-Do not create every possible directory up front.
-
-Create only the ones needed for the first feature or integration, usually:
-
-```text
-app/routes/
-app/components/
-app/lib/client/usecase/
-app/lib/server/usecase/
-app/lib/server/infrastructure/
-app/lib/domain/
-```
-
-Add deeper directories such as `entities/`, `value-objects/`, `repositories/`,
-or `gateways/` when the first real owner appears.
-
-## Plain Vite Fallback
-
-Use plain Vite bootstrap only when one of these is true:
-
-- the user explicitly requires `create-vite`
-- the project intentionally uses React Router data mode or declarative mode
-  instead of framework mode
-- an existing starter must be retrofitted
-
-Fallback start:
-
-```bash
-npm create vite@latest my-app -- --template react-ts
-cd my-app
-```
-
-Then:
-
-1. install the React Router packages required by the chosen mode
-2. if you need this skill's framework conventions such as `app/routes/`,
-   route modules, and FlatRoute naming, prefer re-bootstrapping with
-   `create-react-router` instead of manually recreating the framework stack
-3. install and wire the chosen data stack exactly as above
-
-Do not treat plain `create-vite` as the default when the target architecture
-is React Router framework mode.
-
-## Bootstrap Verification
-
-Before starting feature work, confirm all of the following:
-
-- `npm run dev` starts successfully
-- the runtime mode matches the data source: `ssr: false` only when runtime
-  data comes from an external backend, the server runtime when route
-  `loader`/`action` or `app/lib/server/*` code must run
-- the standard mobile viewport meta tag is present
-- FlatRoute routing is wired through `app/routes.ts`
-- `npm run typecheck` passes (route type generation plus `tsc`)
-- the chosen component library is installed and the app root is wrapped with
-  its theme provider, unless an existing component library overrides it
-- the chosen data stack is installed
-- no import of the chosen ORM, query builder, or SDK exists outside
-  `app/lib/server/infrastructure/`
-- route modules and domain folders are present, even if still minimal
+[Server-only modules](https://reactrouter.com/api/framework-conventions/server-modules)
